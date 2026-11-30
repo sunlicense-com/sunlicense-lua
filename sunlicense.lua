@@ -16,7 +16,7 @@ local SunLicense = {}
 SunLicense.__index = SunLicense
 
 --- The version of this client.
-SunLicense.VERSION = "0.2.0"
+SunLicense.VERSION = "0.3.0"
 
 -- ---------------------------------------------------------------------------
 -- Environment detection
@@ -80,10 +80,26 @@ SunLicense.encode = encode
 -- Client
 -- ---------------------------------------------------------------------------
 
+local UUID = "^" .. ("%x"):rep(8) .. "%-" .. ("%x"):rep(4) .. "%-" .. ("%x"):rep(4) .. "%-" .. ("%x"):rep(4)
+  .. "%-" .. ("%x"):rep(12) .. "$"
+
+--- The product id, trimmed, or nil; raises when it isn't a UUID (a typo fails at start-up, not on every check).
+local function productIdOption(value, level)
+  if value == nil then return nil end
+  local id = tostring(value):match("^%s*(.-)%s*$")
+  if id == "" then return nil end
+  if not id:match(UUID) then
+    error('SunLicense: productId must be the product\'s id (a UUID), got "' .. id .. '"', (level or 1) + 1)
+  end
+  return id
+end
+SunLicense.productIdOption = productIdOption
+
 --- Creates a client.
--- @tparam table options table with `baseUrl` (required), `token` and `timeout`
+-- @tparam table options table with `baseUrl` (required), `token`, `timeout` and `productId` (your product's id,
+-- Product -> Settings: sent with every check, so a license of another of your products is refused)
 -- @treturn SunLicense the client
--- @error "baseUrl is required" when baseUrl is missing or empty
+-- @error "baseUrl is required" when baseUrl is missing or empty; "productId must be ..." when it isn't a UUID
 function SunLicense.new(options)
   options = options or {}
 
@@ -95,6 +111,7 @@ function SunLicense.new(options)
     baseUrl = (options.baseUrl:gsub("/+$", "")),
     token = options.token,
     timeout = options.timeout or 10,
+    productId = productIdOption(options.productId, 2),
   }, SunLicense)
 end
 
@@ -135,6 +152,7 @@ function SunLicense:validate(licenseKey, context, callback)
   for key, value in pairs(context or {}) do
     payload[key] = value
   end
+  if self.productId and payload.productId == nil then payload.productId = self.productId end
 
   -- With client:protection{...}: send the integrity result, and keep (valid + unlock) or forget
   -- (valid: false) the unlock from the answer. Outages change nothing.
@@ -1251,6 +1269,7 @@ end
 --   local client = SunLicense.new({ baseUrl = "https://api.sunlicense.com", token = apiKey })
 --   local protection = client:protection({ licenseKey = key, fingerprint = machineId,
 --     product = "My Script", owner = "Example Studio", terms = "https://example.com/terms",
+--     productId = "6f1c1f9e-...",                       -- Product -> Settings: refuses your other products' licenses
 --     productCode = "my-script" })                      -- productCode: protected files only
 --   print(protection:notice())                          -- product, owner, masked key
 --   client:validate(key, { fingerprint = machineId }, function(ok)
@@ -1493,9 +1512,11 @@ Protection.machineId = machineId
 
 --- `client:protection{...}` (bound to the client: its base URL and API key, and every later
 -- client:validate() sends the integrity result and keeps or forgets the unlock) or
--- `SunLicense.protection{...}` on its own. Options: licenseKey, fingerprint, apiKey, baseUrl, productCode
--- (protected files), product and owner (the notice), terms (link), cacheDirectory (plain Lua;
--- false = memory only; default "."), dataName (Garry's Mod: data/<dataName>/). Never raises.
+-- `SunLicense.protection{...}` on its own. Options: licenseKey, fingerprint, apiKey, baseUrl, productId (the
+-- product's id, default the client's: sent with every check, so a license of another of your products is
+-- refused), productCode (protected files), product and owner (the notice), terms (link), cacheDirectory (plain
+-- Lua; false = memory only; default "."), dataName (Garry's Mod: data/<dataName>/). Raises only for a productId
+-- that isn't a UUID.
 function SunLicense.protection(first, options)
   options = type(options) == "table" and options or {}
   local o = {}
@@ -1504,6 +1525,7 @@ function SunLicense.protection(first, options)
   if client then
     o.baseUrl = o.baseUrl or client.baseUrl
     o.apiKey = o.apiKey or client.token
+    if o.productId == nil then o.productId = client.productId end
   elseif type(first) == "table" then
     for k, v in pairs(first) do if o[k] == nil then o[k] = v end end
   end
@@ -1521,6 +1543,7 @@ function Protection.new(o)
   self.licenseKey = trim(o.licenseKey)
   self.fingerprint = trim(o.fingerprint)
   self.productCode = trim(o.productCode)
+  self.productId = productIdOption(o.productId, 3)
   self.productName = trim(o.product)
   self.owner = trim(o.owner)
   self.terms = trim(o.terms)
@@ -1653,9 +1676,11 @@ function Protection:integrityResult()
   return self.integrityValue
 end
 
---- Fields to add to the next license check's body: integrity and, when modified, integrityDetail.
+--- Fields to add to the next license check's body: productId when set (SunLicense then refuses a license of
+-- another product), integrity and, when modified, integrityDetail.
 function Protection:validateFields()
   local fields = {}
+  if self.productId then fields.productId = self.productId end
   if self.integrityValue then
     fields.integrity = self.integrityValue
     if self.integrityDetailValue then fields.integrityDetail = self.integrityDetailValue end

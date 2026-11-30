@@ -306,4 +306,28 @@ test("crypto agrees with every bit-operation fallback (LuaJIT bit, plain 5.1)", 
   end
 end)
 
+-- D416: a check naming its product refuses another product's license.
+test("productId: sent with every check, with and without protection; typos raise", function()
+  local mine = "6f1c1f9e-6d53-4a43-9d0e-0d7cbe8a4c11"
+  local sent = {}
+  _G.PerformHttpRequest = function(url, cb, method, data, headers)
+    sent[#sent + 1] = data
+    cb(404, '{"valid":false,"code":"NOT_FOUND","detail":"License key not recognised for this product"}', {})
+  end
+  local client = SunLicense.new({ baseUrl = "https://api.example.test", token = "sk_test", productId = " " .. mine .. " " })
+  client:validate(KEY, function() end)
+  assert(sent[1]:find('"productId":"' .. mine .. '"', 1, true), sent[1])
+  local files, storage = memory()
+  local p = client:protection({ _storage = storage, _machine = function() return "host-a" end })
+  assert(p.productId == mine and p:validateFields().productId == mine)
+  client:validate(KEY, { fingerprint = "machine-1" }, function() end)
+  assert(sent[2]:find('"productId":"' .. mine .. '"', 1, true), sent[2])
+  SunLicense.new({ baseUrl = "https://api.example.test" }):validate(KEY, function() end)
+  assert(not sent[3]:find("productId"), sent[3])
+  assert(newProtection():validateFields().productId == nil)
+  assert(not pcall(SunLicense.new, { baseUrl = "https://x.test", productId = "my-script" }))
+  assert(not pcall(P.new, { productId = "my-script" }))
+  _G.PerformHttpRequest = nil
+end)
+
 print(("protection: %d tests passed (%s)"):format(passed, _VERSION))

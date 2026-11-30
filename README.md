@@ -25,9 +25,12 @@ luarocks install sunlicense
 ```lua
 local SunLicense = require("sunlicense")
 
-local client = SunLicense.new({ baseUrl = "https://your-instance.example.com" })
+local client = SunLicense.new({
+  baseUrl = "https://your-instance.example.com",
+  productId = "6f1c1f9e-6d53-4a43-9d0e-0d7cbe8a4c11", -- your product's id (Product → Settings)
+})
 
-client:validate("LICENCE-KEY-HERE", { productId = 7 }, function(ok, status, body)
+client:validate("LICENCE-KEY-HERE", function(ok, status, body)
     if ok then
         print("Licence valid")
     else
@@ -96,6 +99,10 @@ returned directly, so both styles work.
 | `baseUrl` | string | — | **Required.** Base URL of your SunLicense instance |
 | `token` | string | `nil` | API token, if your endpoint requires one |
 | `timeout` | number | `10` | Timeout in seconds (luasocket only) |
+| `productId` | string | `nil` | Your product's id (Product → Settings). Sent with every check, so a license of **another of your products** is refused (`NOT_FOUND`, "License key not recognised for this product"). Set it whenever you sell more than one product; a value that isn't a UUID raises an error |
+
+Your API key works for every product of your organization, so without `productId` a license of one product
+passes another product's check. `client:protection{...}` takes the client's `productId` unless given its own.
 
 ### `client:validate(licenseKey [, context] [, callback])`
 
@@ -202,6 +209,8 @@ Also available for **Java**, **.NET**, **JavaScript**, **Python** and **PHP**.
 
 ## Changelog
 
+- **0.3.0**: `productId` (client and `protection{}` option): sent with every check so a license of another of your
+  products is refused.
 - **0.2.0**: core unlock, tamper reports, the ownership notice and protected files: `client:protection()`.
 - **0.1.0**: built-in product analytics (opt-out), feature usage and custom charts: `client:analytics()`, `SunLicense.analytics()`.
 - **0.0.2**: validates against `/api/v2/license/validate` (`{"license": key, ...context}`), like
